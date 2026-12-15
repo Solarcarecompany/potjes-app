@@ -226,7 +226,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.6</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.7</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -360,7 +360,7 @@
       <div class="big num" id="nw-now">–</div>
       <div class="chg num" id="nw-chg"></div>
       <div id="nw-chart"></div>
-      <div class="rng" id="nw-range"><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button><button type="button" data-r="-1">Doel</button></div>
+      <div class="rng" id="nw-range"><button type="button" data-r="-2">1D</button><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button><button type="button" data-r="-1">Doel</button></div>
     </section>
     <div class="chips" id="nw-series"></div>
     <div class="nwtiles" id="nw-tiles"></div>
@@ -964,7 +964,7 @@ function renderNW(){
   const grps = Object.keys(NW_GRP).filter(g=>Object.values(NW.keys).some(k=>k.grp===g));
   if (nwSeries!=="all" && !grps.includes(nwSeries) && !(nwSeries in NW_CUT)) nwSeries = "all";
   const doel = nwRange===-1 && NW.goal && NW.goal.date; if (doel) nwSeries = "all";
-  const rng = nwRange===-1 ? 365 : nwRange, s = nwSerie(nwSeries), from = rng ? Math.max(0, n-1-rng) : 0, seg = s.slice(from), sd = days.slice(from);
+  const rng = nwRange===-1 ? 365 : nwRange===-2 ? 7 : nwRange, s = nwSerie(nwSeries), from = rng ? Math.max(0, n-1-rng) : 0, seg = s.slice(from), sd = days.slice(from);
   const now = s[n-1], diff = now-seg[0], dayDiff = n>1 ? now-s[n-2] : 0;
   const pct = Math.abs(seg[0])>1 ? ` (${(diff/Math.abs(seg[0])*100).toFixed(1).replace(".",",")}%)` : "";
   $("#nw-k").textContent = nwSeries==="all" ? "Vermogen" : (NW_CUT[nwSeries] || NW_GRP[nwSeries]);
@@ -982,6 +982,7 @@ function renderNW(){
   const stop = ()=>{ cur.setAttribute("opacity","0"); $("#nw-chg").textContent = base; };
   svg.addEventListener("pointerdown", move); svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", stop); svg.addEventListener("pointerup", (e)=>{ if (e.pointerType!=="mouse") stop(); });
   if (doel) nwGoalChart(seg, sd);
+  if (nwRange===-2) nwDayChart();
   document.querySelectorAll("#nw-range button").forEach(b=>b.classList.toggle("on", Number(b.dataset.r)===nwRange));
   // welke lijn
   $("#nw-series").innerHTML = [["all","Totaal"], ...Object.entries(NW_CUT), ...grps.map(g=>[g, NW_GRP[g]])].map(([g,l])=>`<button type="button" data-g="${g}" class="${g===nwSeries?"on":""}">${esc(l)}</button>`).join("");
@@ -1078,6 +1079,35 @@ function nwGoalForm(){
     if (error) return toast("Opslaan mislukt: "+error.message);
     NW.goal = { amount:a, date:d, growth:gr }; renderNW(); closeSheet(); toast("Opgeslagen"); });
   openSheet();
+}
+// 1D: verloop van de laatste 24 uur uit de standen per uur (networth_intraday)
+let nwIntra = null, nwIntraAt = 0;
+async function nwDayChart(){
+  const mine = nwSeries;
+  $("#nw-chart").innerHTML = `<div class="ax" style="padding:40px 0;justify-content:center">laden…</div>`; $("#nw-chg").textContent = "";
+  if (!nwIntra || Date.now()-nwIntraAt > 60000){
+    const { data, error } = await sb.from("networth_intraday").select("ts,total,parts").gte("ts", new Date(Date.now()-24*3600e3).toISOString()).order("ts", { ascending:true });
+    if (error){ $("#nw-chart").innerHTML = `<div class="ax" style="padding:40px 0;justify-content:center">Kon de standen niet laden.</div>`; return; }
+    nwIntra = data||[]; nwIntraAt = Date.now();
+  }
+  if (nwRange!==-2 || nwSeries!==mine) return;
+  const keys = new Set(nwPick(nwSeries).map(k=>k.key));
+  const pts = nwIntra.map(r=>({ t:new Date(r.ts).getTime(), v: nwSeries==="all" ? Number(r.total) : Object.entries(r.parts||{}).reduce((a,[k,v])=>a+(keys.has(k)?Number(v):0),0) }));
+  const hm = t=>new Date(t).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"});
+  if (pts.length<2){ $("#nw-chart").innerHTML = `<div class="ax" style="padding:40px 12px;justify-content:center;text-align:center">Nog te weinig meetpunten. De stand wordt elk uur vastgelegd; over een paar uur staat hier een lijn.</div>`; $("#nw-chg").textContent = pts.length ? `Eerste meetpunt om ${hm(pts[0].t)}` : ""; return; }
+  const W=320, H=130, pad=6, vs = pts.map(p=>p.v), lo=Math.min(...vs), hi=Math.max(...vs), span=(hi-lo)||1, t0=pts[0].t, t1=pts[pts.length-1].t, dt=(t1-t0)||1;
+  const X = p=>(p.t-t0)/dt*W, Y = v=> pad+(1-(v-lo)/span)*(H-2*pad);
+  const line = pts.map(p=>`${X(p).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" "), diff = vs[vs.length-1]-vs[0], col = diff>=0 ? "#7FD1AE" : "#F0907C";
+  const dayLbl = t=>{ const d = new Date(t), n = new Date(); return d.toDateString()===n.toDateString() ? hm(t) : `gisteren ${hm(t)}`; };
+  $("#nw-chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polygon points="0,${H} ${line} ${W},${H}" fill="${col}" opacity=".16"/><polyline points="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><line id="nw-cur" x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/></svg><div class="ax"><span>${dayLbl(t0)}</span><span>laagst ${eurS(lo)} · hoogst ${eurS(hi)}</span><span>${hm(t1)}</span></div>`;
+  const pct = Math.abs(vs[0])>1 ? ` (${(diff/Math.abs(vs[0])*100).toFixed(2).replace(".",",")}%)` : "";
+  const base = `${signed(diff)}${pct} sinds ${dayLbl(t0)} · ${pts.length} meetpunten`;
+  $("#nw-now").textContent = eurS(vs[vs.length-1]); $("#nw-chg").textContent = base;
+  const svg = $("#nw-chart svg"), cur = $("#nw-cur");
+  const move = (e)=>{ const r = svg.getBoundingClientRect(), tt = t0+(e.clientX-r.left)/r.width*dt; let b = pts[0]; for (const p of pts) if (Math.abs(p.t-tt)<Math.abs(b.t-tt)) b = p;
+    cur.setAttribute("x1", X(b)); cur.setAttribute("x2", X(b)); cur.setAttribute("opacity", ".7"); $("#nw-chg").textContent = `${dayLbl(b.t)}: ${eurS(b.v)} · ${signed(b.v-vs[0])} sinds ${dayLbl(t0)}`; };
+  const stop = ()=>{ cur.setAttribute("opacity","0"); $("#nw-chg").textContent = base; };
+  svg.addEventListener("pointerdown", move); svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", stop); svg.addEventListener("pointerup", (e)=>{ if (e.pointerType!=="mouse") stop(); });
 }
 function nwGoalMeasured(){ const n = NW.days.length, all = nwSerie("all"), w = Math.min(180, n-1); return w>=14 ? (all[n-1]-all[n-1-w])/w*30.44 : 0; }
 function nwBox2Form(){
