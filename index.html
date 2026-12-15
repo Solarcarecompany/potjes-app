@@ -221,7 +221,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.4</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.5</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -943,6 +943,7 @@ async function loadNW(){
 // indeling: zakelijk (in een bv) of privé, en liquide (geld, crypto, beleggingen, min wat op korte termijn betaald moet worden) of vast
 function nwClass(k){
   if (k.key.startsWith("asset:")){ const a = NW.assets.find(a=>"asset:"+a.id===k.key); return { z: !!(a && a.zakelijk), l: !!a && ["crypto","belegging","spaar"].includes(a.kind) }; }
+  if (k.key.startsWith("wallet:")) return { z:false, l:true };
   if (k.grp==="holding") return { z:true, l:true };
   if (k.grp==="solarcare") return { z:true, l:["sc:bank","sc:crediteuren","sc:btw","sc:monteurs"].includes(k.key) };
   if (k.grp==="vastgoed") return { z:true, l:false };
@@ -1000,7 +1001,7 @@ function renderNW(){
   // opbouw
   $("#nw-parts").innerHTML = grps.map(g=>{ const ks = Object.values(NW.keys).filter(k=>k.grp===g), v = ks.reduce((a,k)=>a+(k.s[n-1]||0),0);
     const cz = ks.map(k=>nwClass(k).z), tag = cz.every(Boolean) ? "zakelijk" : cz.some(Boolean) ? "privé en zakelijk" : "privé";
-    return `<div class="tx" data-g="${g}"><div class="n">${esc(NW_GRP[g])} <span class="pill">${tag}</span></div><div class="a num">${eurS(v)}</div><div class="d">${ks.map(k=>`${esc(k.label)} ${eurS(k.s[n-1]||0)}`).join(" · ")}</div></div>`; }).join("")
+    return `<div class="tx" data-g="${g}"><div class="n">${esc(NW_GRP[g])} <span class="pill">${tag}</span></div><div class="a num">${eurS(v)}</div><div class="d">${ks.filter(k=>Math.abs(k.s[n-1]||0)>=0.5).map(k=>`${esc(k.label)} ${eurS(k.s[n-1]||0)}`).join(" · ")}</div></div>`; }).join("")
     + `<div class="tx"><div class="n"><b>Totaal</b></div><div class="a num"><b>${eurS(total)}</b></div></div>`;
   document.querySelectorAll("#nw-parts .tx[data-g]").forEach(el=>el.addEventListener("click", ()=>{ nwSeries = el.dataset.g; renderNW(); window.scrollTo({top:0, behavior:"smooth"}); }));
   // bezittingen en schulden
