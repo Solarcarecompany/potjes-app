@@ -218,7 +218,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.1</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.2</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -910,7 +910,7 @@ function renderHList(sel, rows, emptyText){
 let current = null, potView = null;
 // ---------- vermogen ----------
 let NW = { days:[], keys:{}, assets:[], prices:{} }, nwRange = 30, nwSeries = "all", nwLiveDone = false;
-const NW_GRP = { prive:"Privé bank", sparen:"Sparen", crypto:"Crypto", beleggingen:"Beleggingen", holding:"Holding", bezit:"Bezittingen", schulden:"Schulden" };
+const NW_GRP = { prive:"Privé bank", sparen:"Sparen", crypto:"Crypto", beleggingen:"Beleggingen", holding:"Holding", solarcare:"Solar Care", vastgoed:"Vastgoed-bv", bezit:"Bezittingen", schulden:"Schulden" };
 const NW_KIND = { crypto:"Crypto", belegging:"Belegging (waarde zelf invullen)", spaar:"Spaarrekening", bezit:"Bezitting", schuld:"Schuld" };
 const NW_COINS = [["bitcoin","Bitcoin"],["ethereum","Ethereum"],["solana","Solana"],["ripple","XRP"],["cardano","Cardano"],["dogecoin","Dogecoin"],["litecoin","Litecoin"],["chainlink","Chainlink"],["polkadot","Polkadot"],["avalanche-2","Avalanche"],["binancecoin","BNB"],["tether","Tether (USDT)"],["usd-coin","USD Coin"]];
 const signed = (x)=> (x>=0?"+":"−\u2060")+eur(Math.abs(x));
@@ -970,7 +970,7 @@ function renderNW(){
       : a.value!=null ? (Number(a.share)<1 ? `${Math.round(a.share*100)}% van ${eur(a.value)}` : NW_KIND[a.kind].split(" ")[0]) : "waarde nog invullen";
     return `<div class="tx" data-a="${a.id}"><div class="n">${esc(a.label)}</div><div class="a num">${v!=null ? eurS(v) : "invullen ›"}</div><div class="d">${esc(det)}</div></div>`; }).join("") || `<div class="empty">Nog niets toegevoegd.</div>`;
   document.querySelectorAll("#nw-assets .tx").forEach(el=>el.addEventListener("click", ()=>nwForm(NW.assets.find(a=>a.id===el.dataset.a))));
-  $("#nw-note").textContent = `Bankstanden lopen terug tot ${dateNL(days[0])}. Crypto, bezittingen en schulden worden pas per dag bijgehouden vanaf het moment dat je ze invult; daarvoor staan ze in de grafiek vast op hun eerste stand. Je rekening-courant telt niet mee: die schuld aan je holding is tegelijk een bezit van je holding.`;
+  $("#nw-note").textContent = `Bankstanden lopen terug tot ${dateNL(days[0])}. Crypto, bezittingen en schulden worden pas per dag bijgehouden vanaf het moment dat je ze invult; daarvoor staan ze in de grafiek vast op hun eerste stand. Solar Care komt uit Moneybird: bank plus wat klanten nog moeten betalen, min openstaande facturen en btw, voor jouw deel. Je rekening-courant telt niet mee: die schuld aan je holding is tegelijk een bezit van je holding.`;
 }
 function nwNum(s, money){ s = String(s||"").trim().replace(/[€\s]/g,""); if (!s) return null;
   if (s.includes(",")) s = s.replace(/\./g,"").replace(",",".");
