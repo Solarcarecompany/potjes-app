@@ -190,6 +190,8 @@
   .nwf label{display:block;font-size:13px;color:var(--ink-2);margin:12px 0 4px}
   .nwf input,.nwf select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
   .nwtiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px} .nwtiles .tile .k{font-size:12.5px;color:var(--ink-2)} .nwtiles .tile .v{font:600 22px/1.2 var(--sans);margin:4px 0 2px} .nwtiles .tile .d{font-size:12px;color:var(--mute)} .nwtiles .tile.wide{grid-column:1/-1} #nw-box2{cursor:pointer}
+  .nw .lg{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:rgba(255,255,255,.75);margin-top:8px} .nw .lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+  .gbar{height:8px;border-radius:4px;background:var(--line);margin:8px 0 6px;overflow:hidden} .gbar b{display:block;height:100%;background:var(--ok);border-radius:4px} #nw-goal{cursor:pointer}
   .nwnote{color:var(--mute);font-size:12.5px;margin:14px 2px}
   .hidden{display:none}
   @media (prefers-reduced-motion:reduce){.jar .fill,.toast{transition:none}}
@@ -219,7 +221,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.3</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.4</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -353,7 +355,7 @@
       <div class="big num" id="nw-now">–</div>
       <div class="chg num" id="nw-chg"></div>
       <div id="nw-chart"></div>
-      <div class="rng" id="nw-range"><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button></div>
+      <div class="rng" id="nw-range"><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button><button type="button" data-r="-1">Doel</button></div>
     </section>
     <div class="chips" id="nw-series"></div>
     <div class="nwtiles" id="nw-tiles"></div>
@@ -926,15 +928,17 @@ function nwBuild(rows, assets, prices){
   for (const r of rows){ const k = (keys[r.key] ||= { v:{}, key:r.key }); k.v[r.day] = Number(r.value); k.label = r.label; k.grp = r.grp; if (!min || r.day<min) min = r.day; }
   const days = []; if (min){ const t = new Date(); t.setHours(0,0,0,0); for (let d = new Date(min+"T00:00:00"); d<=t; d.setDate(d.getDate()+1)) days.push(iso(d)); }
   // gaten vullen: laatste stand doortrekken; vóór de eerste bekende stand geldt die eerste stand
-  for (const k of Object.values(keys)){ k.first = days.find(d=>d in k.v); let last = k.v[k.first]; k.s = days.map(d=>{ if (d in k.v) last = k.v[d]; return last; }); }
+  for (const k of Object.values(keys)){ k.first = days.find(d=>d in k.v); let last = k.v[k.first];
+    const a = k.key.startsWith("asset:") ? (assets||[]).find(a=>"asset:"+a.id===k.key) : null, since = a && a.sinds ? a.sinds : null;
+    k.s = days.map(d=>{ if (d in k.v) last = k.v[d]; return since && d<since ? 0 : last; }); }
   const px = {}; for (const p of (prices||[])) if (!(p.coin_id in px)) px[p.coin_id] = Number(p.eur);
-  return { days, keys, assets, prices:px, checks:[], box2:31 };
+  return { days, keys, assets, prices:px, checks:[], box2:31, goal:{ amount:1000000, date:null, growth:null } };
 }
 async function loadNW(){
   const [rows, a, p, c, st] = await Promise.all([qNW(), sb.from("assets").select("*").eq("active",true).order("sort_order").order("label"), sb.from("asset_prices").select("*").order("day",{ascending:false}).limit(300),
-    sb.from("networth_checks").select("*").order("sinds",{ascending:false}), sb.from("app_settings").select("*").eq("key","box2_pct")]);
+    sb.from("networth_checks").select("*").order("sinds",{ascending:false}), sb.from("app_settings").select("*")]);
   if (a.error) throw a.error;
-  NW = nwBuild(rows, a.data, p.data); NW.checks = c.data||[]; NW.box2 = st.data && st.data[0] ? Number(st.data[0].value) : 31; renderNW();
+  NW = nwBuild(rows, a.data, p.data); NW.checks = c.data||[]; const S = {}; for (const r of (st.data||[])) S[r.key] = r.value; NW.box2 = S.box2_pct!=null ? Number(S.box2_pct) : 31; NW.goal = { amount: Number(S.doel_bedrag||1000000), date: S.doel_datum||null, growth: S.groei_maand==null ? null : Number(S.groei_maand) }; renderNW();
 }
 // indeling: zakelijk (in een bv) of privé, en liquide (geld, crypto, beleggingen, min wat op korte termijn betaald moet worden) of vast
 function nwClass(k){
@@ -952,7 +956,8 @@ function renderNW(){
   if (!n){ $("#nw-now").textContent = "–"; $("#nw-chg").textContent = "Nog geen standen. Die komen bij de eerstvolgende sync."; return; }
   const grps = Object.keys(NW_GRP).filter(g=>Object.values(NW.keys).some(k=>k.grp===g));
   if (nwSeries!=="all" && !grps.includes(nwSeries) && !(nwSeries in NW_CUT)) nwSeries = "all";
-  const s = nwSerie(nwSeries), from = nwRange ? Math.max(0, n-1-nwRange) : 0, seg = s.slice(from), sd = days.slice(from);
+  const doel = nwRange===-1 && NW.goal && NW.goal.date; if (doel) nwSeries = "all";
+  const rng = nwRange===-1 ? 365 : nwRange, s = nwSerie(nwSeries), from = rng ? Math.max(0, n-1-rng) : 0, seg = s.slice(from), sd = days.slice(from);
   const now = s[n-1], diff = now-seg[0], dayDiff = n>1 ? now-s[n-2] : 0;
   const pct = Math.abs(seg[0])>1 ? ` (${(diff/Math.abs(seg[0])*100).toFixed(1).replace(".",",")}%)` : "";
   $("#nw-k").textContent = nwSeries==="all" ? "Vermogen" : (NW_CUT[nwSeries] || NW_GRP[nwSeries]);
@@ -969,6 +974,7 @@ function renderNW(){
     cur.setAttribute("x1", X(i)); cur.setAttribute("x2", X(i)); cur.setAttribute("opacity", ".7"); $("#nw-chg").textContent = `${dateNL(sd[i])}: ${eurS(seg[i])} · ${signed(seg[i]-seg[0])} sinds ${dateNL(sd[0])}`; };
   const stop = ()=>{ cur.setAttribute("opacity","0"); $("#nw-chg").textContent = base; };
   svg.addEventListener("pointerdown", move); svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", stop); svg.addEventListener("pointerup", (e)=>{ if (e.pointerType!=="mouse") stop(); });
+  if (doel) nwGoalChart(seg, sd);
   document.querySelectorAll("#nw-range button").forEach(b=>b.classList.toggle("on", Number(b.dataset.r)===nwRange));
   // welke lijn
   $("#nw-series").innerHTML = [["all","Totaal"], ...Object.entries(NW_CUT), ...grps.map(g=>[g, NW_GRP[g]])].map(([g,l])=>`<button type="button" data-g="${g}" class="${g===nwSeries?"on":""}">${esc(l)}</button>`).join("");
@@ -980,6 +986,12 @@ function renderNW(){
   $("#nw-tiles").innerHTML = `<div class="tile"><div class="k">Direct beschikbaar privé</div><div class="v num">${eurS(privLiq)}</div><div class="d">bank, sparen, crypto en beleggingen</div></div>
     <div class="tile" id="nw-box2"><div class="k">Zakelijk, na belasting</div><div class="v num">${eurS(zakNa)}</div><div class="d">${eurS(zak)} in je bv's, min ${String(NW.box2).replace(".",",")}% box 2 · aanpassen ›</div></div>
     <div class="tile wide"><div class="k">Alles privé gemaakt, na belasting</div><div class="v num">${eurS(priv+zakNa)}</div><div class="d">privé ${eurS(priv)} + zakelijk na belasting ${eurS(zakNa)} · liquide ${eurS(last("c:liquide"))}, vast ${eurS(last("c:vast"))}</div></div>`;
+  const G = nwGoal();
+  if (G) $("#nw-tiles").insertAdjacentHTML("beforeend", `<div class="tile wide" id="nw-goal"><div class="k">Doel: ${eur(G.amount)} op ${new Date(G.date+"T00:00:00").toLocaleDateString("nl-NL",{day:"numeric",month:"long",year:"numeric"})}</div>
+    <div class="v num">${Math.round(Math.max(0,G.now)/G.amount*100)}% <span style="font-size:14px;font-weight:500;color:${G.onTrack?"var(--ok)":"var(--bad)"}">${G.onTrack?"op koers":"niet op koers"}</span></div>
+    <div class="gbar"><b style="width:${Math.min(100,Math.max(0,G.now/G.amount*100))}%"></b></div>
+    <div class="d">${G.left>0 ? `Nog ${eur(G.left)} in ${G.months.toFixed(0)} maanden: daarvoor is ${signed(G.need)} per maand nodig. ` : "Doel gehaald. "}${G.growthSrc==="eigen" ? "Jouw aanname" : `Je tempo van de laatste ${G.window} dagen`}: ${signed(G.growth)} per maand, dan sta je op die datum op ${eurS(G.end)}${G.hit ? ` en haal je het doel rond ${G.hit}` : ""}. · aanpassen ›</div></div>`);
+  if (G) $("#nw-goal").addEventListener("click", nwGoalForm);
   $("#nw-box2").addEventListener("click", nwBox2Form);
   const ch = NW.checks||[];
   $("#nw-checks-wrap").classList.toggle("hidden", !ch.length);
@@ -1000,6 +1012,57 @@ function renderNW(){
   document.querySelectorAll("#nw-assets .tx").forEach(el=>el.addEventListener("click", ()=>nwForm(NW.assets.find(a=>a.id===el.dataset.a))));
   $("#nw-note").textContent = `Bankstanden lopen terug tot ${dateNL(days[0])}. Crypto, bezittingen en schulden worden pas per dag bijgehouden vanaf het moment dat je ze invult; daarvoor staan ze in de grafiek vast op hun eerste stand. Solar Care is jouw deel van: bank plus wat klanten nog moeten betalen, min openstaande facturen en btw (Moneybird), plus werk dat gedaan maar nog niet gefactureerd is, min wat monteurs daarvoor nog krijgen (CRM). Liquide is geld, crypto en beleggingen, min wat op korte termijn betaald moet worden; de rest is vast. Je rekening-courant telt niet mee: die schuld aan je holding is tegelijk een bezit van je holding.`;
 }
+// doel en prognose: tempo = groei van het totaal over de laatste (max) 180 dagen, of je eigen aanname
+function nwGoal(){
+  const g = NW.goal, n = NW.days.length; if (!g || !g.date || !n) return null;
+  const all = nwSerie("all"), now = all[n-1], t0 = new Date(); t0.setHours(0,0,0,0);
+  const daysLeft = Math.round((new Date(g.date+"T00:00:00")-t0)/DAY), months = daysLeft/30.44;
+  const w = Math.min(180, n-1), measured = w>=14 ? (now-all[n-1-w])/w*30.44 : 0;
+  const growth = g.growth!=null ? g.growth : measured, left = g.amount-now, need = months>0 ? left/months : left;
+  const end = now + growth*Math.max(0,months);
+  let hit = null; if (growth>0 && left>0){ const d = new Date(t0.getTime()+left/growth*30.44*DAY); if (d.getFullYear()<2100) hit = d.toLocaleDateString("nl-NL",{month:"long",year:"numeric"}); }
+  return { amount:g.amount, date:g.date, now, left, daysLeft, months, need, growth, growthSrc: g.growth!=null ? "eigen" : "gemeten", window:w, end, hit, onTrack: growth>=need || left<=0 };
+}
+function nwGoalChart(seg, sd){
+  const G = nwGoal(); if (!G || G.daysLeft<=0) return;
+  const P = seg.length, F = G.daysLeft, N = P+F, W=320, H=130, pad=8;
+  const vals = [...seg, G.amount, G.end], lo = Math.min(...vals, 0), hi = Math.max(...vals), span = (hi-lo)||1;
+  const X = i=> i/(N-1)*W, Y = v=> pad+(1-(v-lo)/span)*(H-2*pad);
+  const pts = seg.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), x0 = X(P-1), y0 = Y(G.now);
+  $("#nw-chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" x2="${W}" y1="${Y(G.amount)}" y2="${Y(G.amount)}" stroke="#fff" stroke-width="1" stroke-dasharray="2 4" opacity=".45" vector-effect="non-scaling-stroke"/>
+    <polygon points="0,${H} ${pts} ${x0},${H}" fill="#7FD1AE" opacity=".14"/>
+    <polyline points="${pts}" fill="none" stroke="#7FD1AE" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    <line x1="${x0}" y1="${y0}" x2="${W}" y2="${Y(G.amount)}" stroke="#F2C66B" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
+    <line x1="${x0}" y1="${y0}" x2="${W}" y2="${Y(G.end)}" stroke="#C9D3D1" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <line id="nw-cur" x1="0" x2="0" y1="0" y2="${H}" stroke="#fff" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/></svg>
+    <div class="ax"><span>${dateNL(sd[0])}</span><span>vandaag</span><span>${new Date(G.date+"T00:00:00").toLocaleDateString("nl-NL",{month:"short",year:"numeric"})}</span></div>
+    <div class="lg"><span><i style="background:#7FD1AE"></i>werkelijk</span><span><i style="background:#C9D3D1"></i>prognose op je tempo</span><span><i style="background:#F2C66B"></i>nodig voor je doel</span></div>`;
+  const base = `Prognose ${eurS(G.end)} op je 40e · nodig ${signed(G.need)} per maand, je tempo ${signed(G.growth)}`;
+  $("#nw-chg").textContent = base;
+  const svg = $("#nw-chart svg"), cur = $("#nw-cur"), t0 = new Date(); t0.setHours(0,0,0,0);
+  const move = (e)=>{ const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(N-1, Math.round((e.clientX-r.left)/r.width*(N-1))));
+    cur.setAttribute("x1", X(i)); cur.setAttribute("x2", X(i)); cur.setAttribute("opacity", ".7");
+    if (i<P) $("#nw-chg").textContent = `${dateNL(sd[i])}: ${eurS(seg[i])}`;
+    else { const f = i-(P-1), d = new Date(t0.getTime()+f*DAY); $("#nw-chg").textContent = `${d.toLocaleDateString("nl-NL",{day:"numeric",month:"short",year:"numeric"})}: prognose ${eurS(G.now+G.growth*f/30.44)} · nodig ${eurS(G.now+G.need*f/30.44)}`; } };
+  const stop = ()=>{ cur.setAttribute("opacity","0"); $("#nw-chg").textContent = base; };
+  svg.addEventListener("pointerdown", move); svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", stop); svg.addEventListener("pointerup", (e)=>{ if (e.pointerType!=="mouse") stop(); });
+}
+function nwGoalForm(){
+  const g = NW.goal, G = nwGoal(); potView = null; $("#sheet-back").classList.add("hidden");
+  $("#sheet-title").textContent = "Doel en prognose"; $("#sheet-meta").textContent = "De prognose trekt je tempo door: de groei van je totale vermogen over de laatste 180 dagen, of je eigen aanname als je die invult.";
+  $("#sheet-body").innerHTML = `<div class="nwf"><label>Doelbedrag in euro</label><input id="nwf-ga" inputmode="decimal" value="${g.amount}">
+    <label>Datum</label><input id="nwf-gd" type="date" value="${g.date||""}">
+    <label>Eigen aanname: groei per maand in euro (leeg = gemeten tempo${G?`, nu ${signed(nwGoalMeasured())}`:""})</label><input id="nwf-gg" inputmode="decimal" value="${g.growth!=null?g.growth:""}" placeholder="bijv. 15000">
+    <button class="btn" id="nwf-gs" type="button" style="margin-top:16px">Opslaan</button></div>`;
+  $("#nwf-gs").addEventListener("click", async ()=>{ const a = nwNum($("#nwf-ga").value, true), d = $("#nwf-gd").value, gr = nwNum($("#nwf-gg").value, true);
+    if (!a || !d) return toast("Vul een bedrag en een datum in");
+    const now = new Date().toISOString(), { error } = await sb.from("app_settings").upsert([{ key:"doel_bedrag", value:a, updated_at:now }, { key:"doel_datum", value:d, updated_at:now }, { key:"groei_maand", value:gr, updated_at:now }]);
+    if (error) return toast("Opslaan mislukt: "+error.message);
+    NW.goal = { amount:a, date:d, growth:gr }; renderNW(); closeSheet(); toast("Opgeslagen"); });
+  openSheet();
+}
+function nwGoalMeasured(){ const n = NW.days.length, all = nwSerie("all"), w = Math.min(180, n-1); return w>=14 ? (all[n-1]-all[n-1-w])/w*30.44 : 0; }
 function nwBox2Form(){
   potView = null; $("#sheet-back").classList.add("hidden");
   $("#sheet-title").textContent = "Belasting op zakelijk vermogen"; $("#sheet-meta").textContent = "Geld in je bv's wordt pas privé na dividend, en daarover betaal je box 2. In 2026 is dat 24,5% tot € 68.843 per persoon en 31% daarboven. Dit is een schatting; het echte bedrag hangt af van hoe en over hoeveel jaar je uitkeert.";
@@ -1038,6 +1101,7 @@ function nwForm(a){
       <label>Aantal</label><input id="nwf-qty" inputmode="decimal" value="${a.quantity!=null?String(a.quantity).replace(".",","):""}" placeholder="bijv. 0,125"></div>
     <div data-for="other"><label id="nwf-val-l">Waarde in euro</label><input id="nwf-val" inputmode="decimal" value="${a.value!=null?String(a.value).replace(".",","):""}" placeholder="bijv. 12500"></div>
     <div data-for="spaar"><label>Herkennen aan (tekst in de naam of laatste 4 cijfers van de rekening)</label><input id="nwf-match" value="${esc(a.match||"")}" placeholder="bijv. 5068"></div>
+    <div data-for="sinds"><label>In bezit sinds (leeg = altijd al)</label><input id="nwf-sinds" type="date" value="${a.sinds||""}"></div>
     <div data-for="zak"><label style="display:flex;gap:10px;align-items:center;font-size:15px;color:var(--ink)"><input type="checkbox" id="nwf-zak" style="width:20px;height:20px" ${a.zakelijk?"checked":""}> Zakelijk: zit in een bv</label></div>
     <div data-for="share"><label>Jouw deel in %</label><input id="nwf-share" inputmode="decimal" value="${String(Math.round(Number(a.share??1)*1000)/10).replace(".",",")}"></div>
     <button class="btn" id="nwf-save" type="button" style="margin-top:16px">Opslaan</button>
@@ -1048,6 +1112,7 @@ function nwForm(a){
     document.querySelector('.nwf [data-for="spaar"]').classList.toggle("hidden", k!=="spaar");
     document.querySelector('.nwf [data-for="share"]').classList.toggle("hidden", k==="spaar" || k==="schuld");
     document.querySelector('.nwf [data-for="zak"]').classList.toggle("hidden", k==="spaar");
+    document.querySelector('.nwf [data-for="sinds"]').classList.toggle("hidden", k==="spaar");
     $("#nwf-val-l").textContent = k==="spaar" ? "Stand van vandaag in euro" : k==="schuld" ? "Openstaand bedrag in euro" : "Waarde in euro"; };
   kindEl.addEventListener("change", sync); sync();
   const coinSync = ()=>{ const o = $("#nwf-coin").value===""; $("#nwf-coin2").classList.toggle("hidden", !o); $("#nwf-coin2").nextElementSibling.classList.toggle("hidden", !o); }; $("#nwf-coin").addEventListener("change", coinSync); coinSync();
@@ -1058,7 +1123,7 @@ function nwForm(a){
       if (!row.coin_id || row.quantity==null) return toast("Kies een coin en vul het aantal in"); }
     else { row.value = nwNum($("#nwf-val").value, true); if (row.value==null) return toast("Vul een bedrag in");
       if (k==="spaar"){ row.match = $("#nwf-match").value.trim() || null; row.anchor_date = iso(new Date()); } }
-    row.zakelijk = k!=="spaar" && $("#nwf-zak").checked;
+    row.zakelijk = k!=="spaar" && $("#nwf-zak").checked; row.sinds = k!=="spaar" && $("#nwf-sinds").value ? $("#nwf-sinds").value : null;
     row.share = (k==="spaar"||k==="schuld") ? 1 : Math.max(0, Math.min(100, nwNum($("#nwf-share").value, false) ?? 100))/100;
     const btn = $("#nwf-save"); btn.disabled = true; btn.textContent = "Bezig…";
     try{
