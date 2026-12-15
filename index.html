@@ -192,6 +192,11 @@
   .nwtiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px} .nwtiles .tile .k{font-size:12.5px;color:var(--ink-2)} .nwtiles .tile .v{font:600 22px/1.2 var(--sans);margin:4px 0 2px} .nwtiles .tile .d{font-size:12px;color:var(--mute)} .nwtiles .tile.wide{grid-column:1/-1} #nw-box2{cursor:pointer}
   .nw .lg{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:rgba(255,255,255,.75);margin-top:8px} .nw .lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
   .gbar{height:8px;border-radius:4px;background:var(--line);margin:8px 0 6px;overflow:hidden} .gbar b{display:block;height:100%;background:var(--ok);border-radius:4px} #nw-goal{cursor:pointer}
+  .nwg{border-bottom:1px solid var(--line);padding:13px 0} .nwg:last-child{border-bottom:0} #nw-parts{padding-top:4px;padding-bottom:4px}
+  .nwg summary,.nwg.tot{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-size:16.5px} .nwg.tot{cursor:default}
+  .nwg summary::-webkit-details-marker{display:none} .nwg summary .n::before{content:"›";display:inline-block;width:14px;color:var(--mute);transition:transform .15s} .nwg[open] summary .n::before{transform:rotate(90deg)}
+  .nwg.tot .n{padding-left:14px} .nwg .a{font-weight:500;white-space:nowrap}
+  .nwr{display:flex;justify-content:space-between;gap:12px;padding:7px 0 0 14px;font-size:14px;color:var(--ink-2)} .nwr:first-of-type{margin-top:6px} .nwr .num{white-space:nowrap}
   .nwnote{color:var(--mute);font-size:12.5px;margin:14px 2px}
   .hidden{display:none}
   @media (prefers-reduced-motion:reduce){.jar .fill,.toast{transition:none}}
@@ -221,7 +226,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.5</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.6</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -916,6 +921,7 @@ function renderHList(sel, rows, emptyText){
 let current = null, potView = null;
 // ---------- vermogen ----------
 let NW = { days:[], keys:{}, assets:[], prices:{}, checks:[], box2:31 }, nwRange = 30, nwSeries = "all", nwLiveDone = false;
+const nwOpen = new Set();
 const NW_CUT = { "c:prive":"Privé", "c:zakelijk":"Zakelijk", "c:liquide":"Liquide", "c:vast":"Vast" };
 const NW_GRP = { prive:"Privé bank", sparen:"Sparen", crypto:"Crypto", beleggingen:"Beleggingen", holding:"Holding", solarcare:"Solar Care", vastgoed:"Vastgoed-bv", bezit:"Bezittingen", schulden:"Schulden" };
 const NW_KIND = { crypto:"Crypto", belegging:"Belegging (waarde zelf invullen)", spaar:"Spaarrekening", bezit:"Bezitting", schuld:"Schuld" };
@@ -999,11 +1005,21 @@ function renderNW(){
   $("#nw-checks-title").textContent = `Controleren (${ch.length})`;
   $("#nw-checks").innerHTML = ch.map(c=>`<div class="tx"><div class="n">${esc(c.naam||"")}</div><div class="a num">${eur(Number(c.bedrag||0))}</div><div class="d">${esc(c.omschrijving||"")}</div></div>`).join("");
   // opbouw
+  // opbouw: per groep één regel met het totaal; tik = uitklappen naar losse posten (zelfde coin uit meerdere wallets samengevoegd, kleine posten bij elkaar)
   $("#nw-parts").innerHTML = grps.map(g=>{ const ks = Object.values(NW.keys).filter(k=>k.grp===g), v = ks.reduce((a,k)=>a+(k.s[n-1]||0),0);
     const cz = ks.map(k=>nwClass(k).z), tag = cz.every(Boolean) ? "zakelijk" : cz.some(Boolean) ? "privé en zakelijk" : "privé";
-    return `<div class="tx" data-g="${g}"><div class="n">${esc(NW_GRP[g])} <span class="pill">${tag}</span></div><div class="a num">${eurS(v)}</div><div class="d">${ks.filter(k=>Math.abs(k.s[n-1]||0)>=0.5).map(k=>`${esc(k.label)} ${eurS(k.s[n-1]||0)}`).join(" · ")}</div></div>`; }).join("")
-    + `<div class="tx"><div class="n"><b>Totaal</b></div><div class="a num"><b>${eurS(total)}</b></div></div>`;
-  document.querySelectorAll("#nw-parts .tx[data-g]").forEach(el=>el.addEventListener("click", ()=>{ nwSeries = el.dataset.g; renderNW(); window.scrollTo({top:0, behavior:"smooth"}); }));
+    const m = new Map();
+    for (const k of ks){ const val = k.s[n-1]||0; if (Math.abs(val)<0.5) continue;
+      const nm = k.key.startsWith("wallet:") ? k.label.replace(/\s*\([^()]*\)\s*$/,"") : k.label.replace(/\s*\(\d+%\)\s*$/,""), z = nwClass(k).z, id = nm+"|"+z;
+      const e = m.get(id) || { nm, z, v:0 }; e.v += val; m.set(id, e); }
+    let items = [...m.values()].sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));
+    const small = g==="crypto" ? items.filter(x=>Math.abs(x.v)<25) : [];
+    if (small.length>1){ items = items.filter(x=>!small.includes(x)); items.push({ nm:`Overige coins (${small.length})`, z:false, v:small.reduce((a,x)=>a+x.v,0) }); }
+    const mixed = cz.some(Boolean) && !cz.every(Boolean);
+    const rows = items.map(x=>`<div class="nwr"><span>${esc(x.nm)}${mixed ? ` <span class="pill">${x.z?"zakelijk":"privé"}</span>` : ""}</span><span class="num">${eurS(x.v)}</span></div>`).join("");
+    return `<details class="nwg" data-g="${g}" ${nwOpen.has(g)?"open":""}><summary><span class="n">${esc(NW_GRP[g])} <span class="pill">${tag}</span></span><span class="a num">${eurS(v)}</span></summary>${rows}</details>`; }).join("")
+    + `<div class="nwg tot"><span class="n"><b>Totaal</b></span><span class="a num"><b>${eurS(total)}</b></span></div>`;
+  document.querySelectorAll("#nw-parts details.nwg").forEach(el=>el.addEventListener("toggle", ()=>{ el.open ? nwOpen.add(el.dataset.g) : nwOpen.delete(el.dataset.g); }));
   // bezittingen en schulden
   $("#nw-assets").innerHTML = NW.assets.map(a=>{ const k = NW.keys["asset:"+a.id], v = k ? k.s[n-1] : null;
     const det = a.kind==="crypto" ? (a.quantity!=null ? `${String(a.quantity).replace(".",",")} × ${NW.prices[a.coin_id]!=null ? eur2(NW.prices[a.coin_id]) : "koers volgt"}` : "aantal nog invullen")
