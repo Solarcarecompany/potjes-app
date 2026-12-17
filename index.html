@@ -197,6 +197,7 @@
   .nwg summary,.nwg.tot{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-size:16.5px} .nwg.tot{cursor:default}
   .nwg summary::-webkit-details-marker{display:none} .nwg summary .n::before{content:"›";display:inline-block;width:14px;color:var(--mute);transition:transform .15s} .nwg[open] summary .n::before{transform:rotate(90deg)}
   .nwg.tot .n{padding-left:14px} .nwg .a{font-weight:500;white-space:nowrap}
+  #nw-why{padding-top:6px;padding-bottom:10px} #nw-why .nwr{padding-left:0;font-size:14.5px;color:var(--ink)} #nw-why .g{color:var(--mute);font-size:12.5px;margin-left:6px} #nw-why .up{color:var(--ok)} #nw-why .dn{color:var(--bad)} #nw-why .nwr.rest{color:var(--mute)}
   .nwr.sub{padding-left:30px;font-size:13px;color:var(--mute)} .nwr.sub:first-of-type{margin-top:0}
   .nwr{display:flex;justify-content:space-between;gap:12px;padding:7px 0 0 14px;font-size:14px;color:var(--ink-2)} .nwr:first-of-type{margin-top:6px} .nwr .num{white-space:nowrap}
   .nwnote{color:var(--mute);font-size:12.5px;margin:14px 2px}
@@ -228,7 +229,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.9</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v9.0</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -366,6 +367,7 @@
       <div class="rng" id="nw-range"><button type="button" data-r="-2">1D</button><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button><button type="button" data-r="-1">Doel</button></div>
     </section>
     <div class="chips" id="nw-series"></div>
+    <div id="nw-why-wrap" class="hidden"><h2 id="nw-why-title">Waardoor</h2><div class="card" id="nw-why"></div></div>
     <div class="nwtiles" id="nw-tiles"></div>
     <h2>Opbouw vandaag</h2>
     <div class="card" id="nw-parts"></div>
@@ -984,6 +986,8 @@ function renderNW(){
     cur.setAttribute("x1", X(i)); cur.setAttribute("x2", X(i)); cur.setAttribute("opacity", ".7"); $("#nw-chg").textContent = `${dateNL(sd[i])}: ${eurS(seg[i])} · ${signed(seg[i]-seg[0])} sinds ${dateNL(sd[0])}`; };
   const stop = ()=>{ cur.setAttribute("opacity","0"); $("#nw-chg").textContent = base; };
   svg.addEventListener("pointerdown", move); svg.addEventListener("pointermove", move); svg.addEventListener("pointerleave", stop); svg.addEventListener("pointerup", (e)=>{ if (e.pointerType!=="mouse") stop(); });
+  if (doel || nwRange===-2) $("#nw-why-wrap").classList.add("hidden");
+  else nwWhy(nwPick(nwSeries).map(k=>[k.key, k.s[from], k.s[n-1]]), `Waardoor veranderd sinds ${dateNL(sd[0])}`);
   if (doel) nwGoalChart(seg, sd);
   if (nwRange===-2) nwDayChart();
   document.querySelectorAll("#nw-range button").forEach(b=>b.classList.toggle("on", Number(b.dataset.r)===nwRange));
@@ -1085,6 +1089,20 @@ function nwGoalForm(){
     NW.goal = { amount:a, date:d, growth:gr }; renderNW(); closeSheet(); toast("Opgeslagen"); });
   openSheet();
 }
+// waardoor: verschil per post tussen begin en eind van de gekozen periode, grootste eerst
+function nwWhy(pairs, title){
+  const m = new Map();
+  for (const [key, a, b] of pairs){ const k = NW.keys[key]; if (!k) continue; const d = (b||0)-(a||0); if (Math.abs(d)<0.5) continue;
+    const nm = key.startsWith("wallet:") ? k.label.replace(/\s*\([^()]*\)\s*$/,"") : k.label.replace(/\s*\(\d+%\)\s*$/,""), id = k.grp+"|"+nm;
+    const e = m.get(id) || { nm, g:NW_GRP[k.grp]||k.grp, d:0 }; e.d += d; m.set(id, e); }
+  let items = [...m.values()].filter(x=>Math.abs(x.d)>=1).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
+  const tot = items.reduce((a,x)=>a+x.d,0), rest = items.slice(8), top = items.slice(0,8);
+  $("#nw-why-wrap").classList.toggle("hidden", !items.length);
+  $("#nw-why-title").textContent = title;
+  $("#nw-why").innerHTML = top.map(x=>`<div class="nwr"><span>${esc(x.nm)}<span class="g">${esc(x.g)}</span></span><span class="num ${x.d>=0?"up":"dn"}">${signed(x.d)}</span></div>`).join("")
+    + (rest.length ? `<div class="nwr rest"><span>Overige ${rest.length} posten</span><span class="num">${signed(rest.reduce((a,x)=>a+x.d,0))}</span></div>` : "")
+    + `<div class="nwr" style="border-top:1px solid var(--line);margin-top:8px;padding-top:9px"><span><b>Samen</b></span><span class="num"><b>${signed(tot)}</b></span></div>`;
+}
 // 1D: verloop van de laatste 24 uur uit de standen per uur (networth_intraday)
 let nwIntra = null, nwIntraAt = 0;
 async function nwDayChart(){
@@ -1099,6 +1117,8 @@ async function nwDayChart(){
   const keys = new Set(nwPick(nwSeries).map(k=>k.key));
   const pts = nwIntra.map(r=>({ t:new Date(r.ts).getTime(), v: nwSeries==="all" ? Number(r.total) : Object.entries(r.parts||{}).reduce((a,[k,v])=>a+(keys.has(k)?Number(v):0),0) }));
   const hm = t=>new Date(t).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"});
+  if (nwIntra.length>=2){ const A = nwIntra[0].parts||{}, B = nwIntra[nwIntra.length-1].parts||{};
+    nwWhy([...new Set([...Object.keys(A), ...Object.keys(B)])].filter(k=>keys.has(k)).map(k=>[k, Number(A[k]||0), Number(B[k]||0)]), `Waardoor veranderd sinds ${new Date(nwIntra[0].ts).toDateString()===new Date().toDateString() ? "" : "gisteren "}${hm(new Date(nwIntra[0].ts).getTime())}`); }
   if (pts.length<2){ $("#nw-chart").innerHTML = `<div class="ax" style="padding:40px 12px;justify-content:center;text-align:center">Nog te weinig meetpunten. De stand wordt elk uur vastgelegd; over een paar uur staat hier een lijn.</div>`; $("#nw-chg").textContent = pts.length ? `Eerste meetpunt om ${hm(pts[0].t)}` : ""; return; }
   const W=320, H=130, pad=6, vs = pts.map(p=>p.v), lo=Math.min(...vs), hi=Math.max(...vs), span=(hi-lo)||1, t0=pts[0].t, t1=pts[pts.length-1].t, dt=(t1-t0)||1;
   const X = p=>(p.t-t0)/dt*W, Y = v=> pad+(1-(v-lo)/span)*(H-2*pad);
