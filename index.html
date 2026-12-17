@@ -229,7 +229,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v9.0</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v9.1</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -375,6 +375,7 @@
     <div class="card" id="nw-assets"></div>
     <button type="button" id="nw-add" class="recur" style="margin-top:10px">+ Bezitting, crypto of schuld toevoegen</button>
     <div id="nw-checks-wrap" class="hidden"><details class="sec" data-sec="nwchecks"><summary><span id="nw-checks-title">Controleren</span></summary>
+    <p class="nwnote" style="margin-top:8px">Je hoeft hier niets mee te doen. Dit zijn oudere uitdraaien waar de app geen factuur met precies hetzelfde bedrag bij vond. Ze tellen niet mee in je vermogen, omdat ze na die tijd vrijwel zeker betaald zijn.</p>
     <div class="card" id="nw-checks"></div></details></div>
     <p class="nwnote" id="nw-note"></p>
   </div>
@@ -1011,7 +1012,7 @@ function renderNW(){
   $("#nw-box2").addEventListener("click", nwBox2Form);
   const ch = NW.checks||[];
   $("#nw-checks-wrap").classList.toggle("hidden", !ch.length);
-  $("#nw-checks-title").textContent = `Controleren (${ch.length})`;
+  $("#nw-checks-title").textContent = `Niet gekoppeld, ter info (${ch.length})`;
   $("#nw-checks").innerHTML = ch.map(c=>`<div class="tx"><div class="n">${esc(c.naam||"")}</div><div class="a num">${eur(Number(c.bedrag||0))}</div><div class="d">${esc(c.omschrijving||"")}</div></div>`).join("");
   // opbouw
   // opbouw: per groep één regel met het totaal; tik = uitklappen naar losse posten (zelfde coin uit meerdere wallets samengevoegd, kleine posten bij elkaar)
