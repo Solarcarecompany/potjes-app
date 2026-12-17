@@ -190,6 +190,7 @@
   .nwf label{display:block;font-size:13px;color:var(--ink-2);margin:12px 0 4px}
   .nwf input,.nwf select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
   .nwtiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px} .nwtiles .tile .k{font-size:12.5px;color:var(--ink-2)} .nwtiles .tile .v{font:600 22px/1.2 var(--sans);margin:4px 0 2px} .nwtiles .tile .d{font-size:12px;color:var(--mute)} .nwtiles .tile.wide{grid-column:1/-1} #nw-box2{cursor:pointer}
+  .nw .upd{color:rgba(255,255,255,.55);font-size:11.5px;margin-top:2px}
   .nw .lg{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:rgba(255,255,255,.75);margin-top:8px} .nw .lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
   .gbar{height:8px;border-radius:4px;background:var(--line);margin:8px 0 6px;overflow:hidden} .gbar b{display:block;height:100%;background:var(--ok);border-radius:4px} #nw-goal{cursor:pointer}
   .nwg{border-bottom:1px solid var(--line);padding:13px 0} .nwg:last-child{border-bottom:0} #nw-parts{padding-top:4px;padding-bottom:4px}
@@ -226,7 +227,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.7</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.8</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -359,6 +360,7 @@
       <div class="k" id="nw-k">Vermogen</div>
       <div class="big num" id="nw-now">–</div>
       <div class="chg num" id="nw-chg"></div>
+      <div class="upd" id="nw-upd"></div>
       <div id="nw-chart"></div>
       <div class="rng" id="nw-range"><button type="button" data-r="-2">1D</button><button type="button" data-r="7">1W</button><button type="button" data-r="30">1M</button><button type="button" data-r="91">3M</button><button type="button" data-r="365">1J</button><button type="button" data-r="0">Alles</button><button type="button" data-r="-1">Doel</button></div>
     </section>
@@ -920,7 +922,7 @@ function renderHList(sel, rows, emptyText){
 /* sheets */
 let current = null, potView = null;
 // ---------- vermogen ----------
-let NW = { days:[], keys:{}, assets:[], prices:{}, checks:[], box2:31 }, nwRange = 30, nwSeries = "all", nwLiveDone = false;
+let NW = { days:[], keys:{}, assets:[], prices:{}, checks:[], box2:31 }, nwRange = 30, nwSeries = "all", nwLiveAt = 0, nwBusy = false, appLoadedAt = Date.now();
 const nwOpen = new Set();
 const NW_CUT = { "c:prive":"Privé", "c:zakelijk":"Zakelijk", "c:liquide":"Liquide", "c:vast":"Vast" };
 const NW_GRP = { prive:"Privé bank", sparen:"Sparen", crypto:"Crypto", beleggingen:"Beleggingen", holding:"Holding", solarcare:"Solar Care", vastgoed:"Vastgoed-bv", bezit:"Bezittingen", schulden:"Schulden" };
@@ -937,8 +939,8 @@ function nwBuild(rows, assets, prices){
   for (const k of Object.values(keys)){ k.first = days.find(d=>d in k.v); let last = k.v[k.first];
     const a = k.key.startsWith("asset:") ? (assets||[]).find(a=>"asset:"+a.id===k.key) : null, since = a && a.sinds ? a.sinds : null;
     k.s = days.map(d=>{ if (d in k.v) last = k.v[d]; return since && d<since ? 0 : last; }); }
-  const px = {}; for (const p of (prices||[])) if (!(p.coin_id in px)) px[p.coin_id] = Number(p.eur);
-  return { days, keys, assets, prices:px, checks:[], box2:31, goal:{ amount:1000000, date:null, growth:null } };
+  const px = {}; let pxAt = null; for (const p of (prices||[])){ if (!(p.coin_id in px)) px[p.coin_id] = Number(p.eur); if (p.updated_at && (!pxAt || p.updated_at>pxAt)) pxAt = p.updated_at; }
+  return { days, keys, assets, prices:px, pricesAt:pxAt, checks:[], box2:31, goal:{ amount:1000000, date:null, growth:null } };
 }
 async function loadNW(){
   const [rows, a, p, c, st] = await Promise.all([qNW(), sb.from("assets").select("*").eq("active",true).order("sort_order").order("label"), sb.from("asset_prices").select("*").order("day",{ascending:false}).limit(300),
@@ -987,6 +989,7 @@ function renderNW(){
   // welke lijn
   $("#nw-series").innerHTML = [["all","Totaal"], ...Object.entries(NW_CUT), ...grps.map(g=>[g, NW_GRP[g]])].map(([g,l])=>`<button type="button" data-g="${g}" class="${g===nwSeries?"on":""}">${esc(l)}</button>`).join("");
   document.querySelectorAll("#nw-series button").forEach(b=>b.addEventListener("click", ()=>{ nwSeries = b.dataset.g; renderNW(); }));
+  $("#nw-upd").textContent = nwBusy ? "koersen verversen…" : NW.pricesAt ? `Cryptokoersen van ${new Date(NW.pricesAt).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}` : "";
   // drie getallen: totaal, direct beschikbaar privé, zakelijk na belasting
   const last = sel=>nwPick(sel).reduce((a,k)=>a+(k.s[n-1]||0),0), total = last("all");
   const privLiq = Object.values(NW.keys).filter(k=>{ const c = nwClass(k); return !c.z && c.l; }).reduce((a,k)=>a+(k.s[n-1]||0),0);
@@ -1131,11 +1134,24 @@ async function nwPrices(coins){
   return j;
 }
 // bij openen van de tab: actuele koersen en dagstand bijwerken (één keer per sessie)
-async function nwLive(){
-  if (nwLiveDone) return; nwLiveDone = true;
-  try{ await nwPrices(NW.assets.filter(a=>a.kind==="crypto" && a.quantity!=null).map(a=>a.coin_id)); }catch(e){ console.warn(e); }
-  try{ const { error } = await sb.rpc("networth_refresh"); if (error) throw error; await loadNW(); }catch(e){ console.warn(e); }
+// bij openen van de tab of terugkomen in de app: actuele koersen (ook van de coins in je wallets) en dagstand bijwerken, hooguit elke 2 minuten
+async function nwLive(force){
+  if (nwBusy || (!force && Date.now()-nwLiveAt < 120000)) return; nwBusy = true; nwLiveAt = Date.now(); renderNW();
+  try{
+    const coins = NW.assets.filter(a=>a.kind==="crypto" && a.quantity!=null).map(a=>a.coin_id);
+    try{ const h = await sb.from("wallet_holdings").select("mint"); const mints = [...new Set((h.data||[]).map(r=>r.mint))];
+      if (mints.length){ const t = await sb.from("wallet_tokens").select("coin_id").in("mint", mints).not("coin_id","is",null); coins.push(...(t.data||[]).map(r=>r.coin_id)); } }catch(e){ console.warn(e); }
+    try{ await nwPrices(coins); }catch(e){ console.warn(e); }
+    const { error } = await sb.rpc("networth_refresh"); if (error) throw error;
+    nwIntra = null; nwBusy = false; await loadNW();
+  }catch(e){ console.warn(e); nwBusy = false; renderNW(); }
 }
+// app stond op de achtergrond: bij terugkomen alles opnieuw laden als het ouder is dan 5 minuten
+document.addEventListener("visibilitychange", ()=>{
+  if (document.visibilityState!=="visible" || !sb) return;
+  if (Date.now()-appLoadedAt > 300000){ appLoadedAt = Date.now(); load(); }
+  else if (view==="vermogen") nwLive();
+});
 function nwForm(a){
   a = a || { kind:"crypto", share:1 }; potView = null; $("#sheet-back").classList.add("hidden");
   $("#sheet-title").textContent = a.id ? a.label : "Toevoegen"; $("#sheet-meta").textContent = a.id ? "" : "Bezitting, crypto, spaarrekening of schuld.";
