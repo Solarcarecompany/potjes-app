@@ -197,6 +197,7 @@
   .nwg summary,.nwg.tot{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-size:16.5px} .nwg.tot{cursor:default}
   .nwg summary::-webkit-details-marker{display:none} .nwg summary .n::before{content:"›";display:inline-block;width:14px;color:var(--mute);transition:transform .15s} .nwg[open] summary .n::before{transform:rotate(90deg)}
   .nwg.tot .n{padding-left:14px} .nwg .a{font-weight:500;white-space:nowrap}
+  .nwr.sub{padding-left:30px;font-size:13px;color:var(--mute)} .nwr.sub:first-of-type{margin-top:0}
   .nwr{display:flex;justify-content:space-between;gap:12px;padding:7px 0 0 14px;font-size:14px;color:var(--ink-2)} .nwr:first-of-type{margin-top:6px} .nwr .num{white-space:nowrap}
   .nwnote{color:var(--mute);font-size:12.5px;margin:14px 2px}
   .hidden{display:none}
@@ -227,7 +228,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v8.8</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v8.9</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -946,7 +947,7 @@ async function loadNW(){
   const [rows, a, p, c, st] = await Promise.all([qNW(), sb.from("assets").select("*").eq("active",true).order("sort_order").order("label"), sb.from("asset_prices").select("*").order("day",{ascending:false}).limit(300),
     sb.from("networth_checks").select("*").order("sinds",{ascending:false}), sb.from("app_settings").select("*")]);
   if (a.error) throw a.error;
-  NW = nwBuild(rows, a.data, p.data); NW.checks = c.data||[]; const S = {}; for (const r of (st.data||[])) S[r.key] = r.value; NW.box2 = S.box2_pct!=null ? Number(S.box2_pct) : 31; NW.goal = { amount: Number(S.doel_bedrag||1000000), date: S.doel_datum||null, growth: S.groei_maand==null ? null : Number(S.groei_maand) }; renderNW();
+  NW = nwBuild(rows, a.data, p.data); NW.checks = c.data||[]; const S = {}; for (const r of (st.data||[])) S[r.key] = r.value; NW.box2 = S.box2_pct!=null ? Number(S.box2_pct) : 31; NW.scBank = Array.isArray(S.sc_bank_detail) ? S.sc_bank_detail : []; NW.goal = { amount: Number(S.doel_bedrag||1000000), date: S.doel_datum||null, growth: S.groei_maand==null ? null : Number(S.groei_maand) }; renderNW();
 }
 // indeling: zakelijk (in een bv) of privé, en liquide (geld, crypto, beleggingen, min wat op korte termijn betaald moet worden) of vast
 function nwClass(k){
@@ -1015,12 +1016,13 @@ function renderNW(){
     const m = new Map();
     for (const k of ks){ const val = k.s[n-1]||0; if (Math.abs(val)<0.5) continue;
       const nm = k.key.startsWith("wallet:") ? k.label.replace(/\s*\([^()]*\)\s*$/,"") : k.label.replace(/\s*\(\d+%\)\s*$/,""), z = nwClass(k).z, id = nm+"|"+z;
-      const e = m.get(id) || { nm, z, v:0 }; e.v += val; m.set(id, e); }
+      const e = m.get(id) || { nm, z, v:0, key:k.key }; e.v += val; m.set(id, e); }
     let items = [...m.values()].sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));
     const small = g==="crypto" ? items.filter(x=>Math.abs(x.v)<25) : [];
     if (small.length>1){ items = items.filter(x=>!small.includes(x)); items.push({ nm:`Overige coins (${small.length})`, z:false, v:small.reduce((a,x)=>a+x.v,0) }); }
     const mixed = cz.some(Boolean) && !cz.every(Boolean);
-    const rows = items.map(x=>`<div class="nwr"><span>${esc(x.nm)}${mixed ? ` <span class="pill">${x.z?"zakelijk":"privé"}</span>` : ""}</span><span class="num">${eurS(x.v)}</span></div>`).join("");
+    const rows = items.map(x=>`<div class="nwr"><span>${esc(x.nm)}${mixed ? ` <span class="pill">${x.z?"zakelijk":"privé"}</span>` : ""}</span><span class="num">${eurS(x.v)}</span></div>`
+      + (x.key==="sc:bank" ? (NW.scBank||[]).slice().sort((a,b)=>b.bedrag-a.bedrag).map(d=>`<div class="nwr sub"><span>${esc(d.naam)}</span><span class="num">${eurS(Number(d.bedrag))}</span></div>`).join("") : "")).join("");
     return `<details class="nwg" data-g="${g}" ${nwOpen.has(g)?"open":""}><summary><span class="n">${esc(NW_GRP[g])} <span class="pill">${tag}</span></span><span class="a num">${eurS(v)}</span></summary>${rows}</details>`; }).join("")
     + `<div class="nwg tot"><span class="n"><b>Totaal</b></span><span class="a num"><b>${eurS(total)}</b></span></div>`;
   document.querySelectorAll("#nw-parts details.nwg").forEach(el=>el.addEventListener("toggle", ()=>{ el.open ? nwOpen.add(el.dataset.g) : nwOpen.delete(el.dataset.g); }));
