@@ -197,6 +197,7 @@
   .nwg summary,.nwg.tot{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-size:16.5px} .nwg.tot{cursor:default}
   .nwg summary::-webkit-details-marker{display:none} .nwg summary .n::before{content:"›";display:inline-block;width:14px;color:var(--mute);transition:transform .15s} .nwg[open] summary .n::before{transform:rotate(90deg)}
   .nwg.tot .n{padding-left:14px} .nwg .a{font-weight:500;white-space:nowrap}
+  details.why summary{list-style:none;cursor:pointer} details.why summary::-webkit-details-marker{display:none} details.why summary>span:first-child::after{content:" ›";color:var(--mute)} details.why[open] summary>span:first-child::after{content:" ⌄"} #nw-why .nwr.sub{padding-left:16px;font-size:13px;color:var(--ink-2)}
   #nw-why{padding-top:6px;padding-bottom:10px} #nw-why .nwr{padding-left:0;font-size:14.5px;color:var(--ink)} #nw-why .g{color:var(--mute);font-size:12.5px;margin-left:6px} #nw-why .up{color:var(--ok)} #nw-why .dn{color:var(--bad)} #nw-why .nwr.rest{color:var(--mute)}
   .nwr.sub{padding-left:30px;font-size:13px;color:var(--mute)} .nwr.sub:first-of-type{margin-top:0}
   .nwr{display:flex;justify-content:space-between;gap:12px;padding:7px 0 0 14px;font-size:14px;color:var(--ink-2)} .nwr:first-of-type{margin-top:6px} .nwr .num{white-space:nowrap}
@@ -229,7 +230,7 @@
 
 <main id="app" class="hidden">
   <header>
-    <div><h1>Potjes <span class="sync">v9.1</span></h1><div class="sync" id="sync">–</div></div>
+    <div><h1>Potjes <span class="sync">v9.2</span></h1><div class="sync" id="sync">–</div></div>
     <div><button id="refresh" type="button">vernieuwen</button><button id="logout" type="button">uitloggen</button></div>
   </header>
 
@@ -1090,17 +1091,23 @@ function nwGoalForm(){
     NW.goal = { amount:a, date:d, growth:gr }; renderNW(); closeSheet(); toast("Opgeslagen"); });
   openSheet();
 }
-// waardoor: verschil per post tussen begin en eind van de gekozen periode, grootste eerst
+// waardoor: verschil tussen begin en eind van de gekozen periode. Bank, holding en Solar Care per saldo (een betaalde factuur
+// verlaagt de bank en de schuld even veel en valt dus weg); crypto en bezittingen per stuk. Tik op een regel voor de onderliggende posten.
+const NW_NET = { prive:"Privé bank, per saldo", sparen:"Sparen", holding:"Holding, per saldo", solarcare:"Solar Care, per saldo", vastgoed:"Vastgoed-bv, per saldo", schulden:"Schulden" };
 function nwWhy(pairs, title){
   const m = new Map();
   for (const [key, a, b] of pairs){ const k = NW.keys[key]; if (!k) continue; const d = (b||0)-(a||0); if (Math.abs(d)<0.5) continue;
-    const nm = key.startsWith("wallet:") ? k.label.replace(/\s*\([^()]*\)\s*$/,"") : k.label.replace(/\s*\(\d+%\)\s*$/,""), id = k.grp+"|"+nm;
-    const e = m.get(id) || { nm, g:NW_GRP[k.grp]||k.grp, d:0 }; e.d += d; m.set(id, e); }
-  let items = [...m.values()].filter(x=>Math.abs(x.d)>=1).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
-  const tot = items.reduce((a,x)=>a+x.d,0), rest = items.slice(8), top = items.slice(0,8);
+    const nm = key.startsWith("wallet:") ? k.label.replace(/\s*\([^()]*\)\s*$/,"") : k.label.replace(/\s*\(\d+%\)\s*$/,""), net = k.grp in NW_NET;
+    const id = net ? k.grp : k.grp+"|"+nm, e = m.get(id) || { nm: net ? NW_NET[k.grp] : nm, g: net ? "" : (NW_GRP[k.grp]||k.grp), d:0, sub:new Map() };
+    e.d += d; e.sub.set(nm, (e.sub.get(nm)||0)+d); m.set(id, e); }
+  const all = [...m.values()], tot = all.reduce((a,x)=>a+x.d,0);
+  const items = all.filter(x=>Math.abs(x.d)>=1 || x.sub.size>1).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)), top = items.slice(0,8), rest = items.slice(8);
   $("#nw-why-wrap").classList.toggle("hidden", !items.length);
   $("#nw-why-title").textContent = title;
-  $("#nw-why").innerHTML = top.map(x=>`<div class="nwr"><span>${esc(x.nm)}<span class="g">${esc(x.g)}</span></span><span class="num ${x.d>=0?"up":"dn"}">${signed(x.d)}</span></div>`).join("")
+  const amt = d=>`<span class="num ${Math.abs(d)<1?"":d>=0?"up":"dn"}">${Math.abs(d)<1 ? "€ 0" : signed(d)}</span>`;
+  $("#nw-why").innerHTML = top.map(x=>{ const subs = [...x.sub.entries()].filter(([,d])=>Math.abs(d)>=1).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+      const head = `<span>${esc(x.nm)}${x.g?`<span class="g">${esc(x.g)}</span>`:""}</span>${amt(x.d)}`;
+      return subs.length>1 ? `<details class="why"><summary class="nwr">${head}</summary>${subs.map(([n,d])=>`<div class="nwr sub"><span>${esc(n)}</span>${amt(d)}</div>`).join("")}</details>` : `<div class="nwr">${head}</div>`; }).join("")
     + (rest.length ? `<div class="nwr rest"><span>Overige ${rest.length} posten</span><span class="num">${signed(rest.reduce((a,x)=>a+x.d,0))}</span></div>` : "")
     + `<div class="nwr" style="border-top:1px solid var(--line);margin-top:8px;padding-top:9px"><span><b>Samen</b></span><span class="num"><b>${signed(tot)}</b></span></div>`;
 }
